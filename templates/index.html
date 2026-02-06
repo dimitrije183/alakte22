@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <title>PDF ELITE STUDIO</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    <style>
+        body { background: #0f172a; color: white; }
+        .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+    </style>
+</head>
+<body class="p-4 md:p-10">
+    <div id="home-page" class="max-w-4xl mx-auto text-center mt-20">
+        <h1 class="text-6xl font-black mb-10 bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">PDF ELITE</h1>
+        <div class="grid md:grid-cols-2 gap-6">
+            <div onclick="showPage('editor-page')" class="glass p-10 rounded-3xl cursor-pointer hover:scale-105 transition">
+                <span class="text-5xl">🔧</span>
+                <h2 class="text-2xl font-bold mt-4">Visual Editor</h2>
+            </div>
+            <div onclick="showPage('export-page')" class="glass p-10 rounded-3xl cursor-pointer hover:scale-105 transition">
+                <span class="text-5xl">📄</span>
+                <h2 class="text-2xl font-bold mt-4">Word/TXT Export</h2>
+            </div>
+        </div>
+    </div>
+
+    <div id="editor-page" class="hidden max-w-6xl mx-auto">
+        <div class="flex justify-between items-center mb-6">
+            <button onclick="showPage('home-page')" class="text-slate-400">← Nazad</button>
+            <div class="flex gap-2">
+                <input type="file" id="pdf-input" multiple accept=".pdf" class="hidden">
+                <label for="pdf-input" class="bg-blue-600 px-6 py-2 rounded-xl cursor-pointer font-bold">Dodaj PDF</label>
+                <button onclick="saveFinalPdf()" class="bg-emerald-600 px-6 py-2 rounded-xl font-bold">Sačuvaj</button>
+            </div>
+        </div>
+        <div id="pages-container" class="grid grid-cols-2 md:grid-cols-5 gap-4 p-6 glass rounded-3xl min-h-[300px]"></div>
+    </div>
+
+    <div id="export-page" class="hidden max-w-xl mx-auto glass p-10 rounded-3xl text-center mt-20">
+        <button onclick="showPage('home-page')" class="text-slate-400 mb-6 block mx-auto">Nazad</button>
+        <h2 class="text-2xl font-bold mb-6 italic">Export Dokumenta</h2>
+        <input type="file" id="export-upload" accept=".pdf" class="mb-6 w-full text-sm">
+        <div class="flex gap-2">
+            <button onclick="doExport('txt')" class="flex-1 bg-slate-800 py-3 rounded-xl font-bold">TXT</button>
+            <button onclick="doExport('docx')" class="flex-1 bg-blue-700 py-3 rounded-xl font-bold">WORD</button>
+        </div>
+    </div>
+
+    <div class="fixed bottom-6 right-6 glass p-4 rounded-2xl">
+        <p class="text-[10px] text-slate-400">UKUPNO STRANA</p>
+        <h3 id="stat-pages" class="text-2xl font-black">0</h3>
+        <div id="history-list" class="mt-2 text-[10px] text-slate-500"></div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        let pagesData = [];
+        const container = document.getElementById('pages-container');
+
+        new Sortable(container, { animation: 200, onEnd: () => {
+            const order = Array.from(container.children).map(c => c.dataset.id);
+            pagesData = order.map(id => pagesData.find(p => p.id == id));
+        }});
+
+        function showPage(id) {
+            document.querySelectorAll('#home-page, #editor-page, #export-page').forEach(p => p.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+            updateStats();
+        }
+
+        document.getElementById('pdf-input').addEventListener('change', async (e) => {
+            for (const file of e.target.files) {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdfDoc = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+                const libDoc = await PDFLib.PDFDocument.load(arrayBuffer);
+                const libPages = libDoc.getPages();
+
+                for (let i = 1; i <= pdfDoc.numPages; i++) {
+                    const page = await pdfDoc.getPage(i);
+                    const viewport = page.getViewport({scale: 0.3});
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.height = viewport.height; canvas.width = viewport.width;
+                    await page.render({canvasContext: ctx, viewport: viewport}).promise;
+
+                    const id = "p_" + Math.random().toString(36).substr(2, 9);
+                    pagesData.push({ id, libPage: libPages[i-1], doc: libDoc, rotation: 0 });
+
+                    const div = document.createElement('div');
+                    div.className = "glass p-2 rounded-xl relative cursor-move group";
+                    div.dataset.id = id;
+                    div.id = `card-${id}`;
+                    div.innerHTML = `<img src="${canvas.toDataURL()}" class="w-full h-auto rounded" id="img-${id}">
+                        <div class="flex gap-1 mt-2 opacity-0 group-hover:opacity-100 transition">
+                            <button onclick="rotate('${id}')" class="bg-blue-500 text-[8px] flex-1 py-1 rounded">ROT</button>
+                            <button onclick="remove('${id}')" class="bg-red-500 text-[8px] flex-1 py-1 rounded">DEL</button>
+                        </div>`;
+                    container.appendChild(div);
+                }
+            }
+        });
+
+        function rotate(id) {
+            const p = pagesData.find(x => x.id == id);
+            p.rotation = (p.rotation + 90) % 360;
+            document.getElementById(`img-${id}`).style.transform = `rotate(${p.rotation}deg)`;
+        }
+
+        function remove(id) {
+            pagesData = pagesData.filter(x => x.id != id);
+            document.getElementById(`card-${id}`).remove();
+        }
+
+        async function saveFinalPdf() {
+            if(pagesData.length === 0) return;
+            const newPdf = await PDFLib.PDFDocument.create();
+            for (const p of pagesData) {
+                const [copied] = await newPdf.copyPages(p.doc, [p.doc.getPages().indexOf(p.libPage)]);
+                copied.setRotation(PDFLib.degrees(p.rotation));
+                newPdf.addPage(copied);
+            }
+            const bytes = await newPdf.save();
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([bytes], {type: "application/pdf"}));
+            a.download = "spojeno.pdf"; a.click();
+        }
+
+        async function doExport(fmt) {
+            const file = document.getElementById('export-upload').files[0];
+            if(!file) return alert("Izaberi PDF!");
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('format', fmt);
+            const res = await fetch('/api/export', { method: 'POST', body: fd });
+            const blob = await res.blob();
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `izvoz.${fmt}`; a.click();
+            updateStats();
+        }
+
+        async function updateStats() {
+            const res = await fetch('/api/stats');
+            const data = await res.json();
+            document.getElementById('stat-pages').innerText = data.total_pages;
+            document.getElementById('history-list').innerHTML = data.history.map(h => `<div>• ${h.name.substring(0,10)} (${h.fmt})</div>`).join('');
+        }
+        window.onload = updateStats;
+    </script>
+</body>
+</html>
